@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Cart Assistant - Quản Trị Hệ Thống</title>
+    
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-gray-900 w-full h-screen flex flex-col items-center justify-center overflow-hidden">
+    
+    <div id="root" class="w-full h-full flex flex-col items-center justify-center"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const Icon = ({ name, className }) => <i className={`fas fa-${name} ${className || ''}`}></i>;
+
+        // --- MOCK DATA BAN ĐẦU ---
+        const INITIAL_PRODUCTS = [
+            { id: 'P01', name: 'Sữa Tươi TH True Milk 1L', price: 35000, cost: 28000, weight: 1.05, loc: { x: 20, y: 20 }, zone: 'A', sold: 120, img: 'https://placehold.co/200x200/e0f2fe/0369a1?text=Sua+TH', isHot: true, isPromo: false },
+            { id: 'P02', name: 'Bia Heineken (Lốc 6)', price: 115000, cost: 95000, weight: 2.1, loc: { x: 80, y: 30 }, zone: 'B', sold: 85, img: 'https://placehold.co/200x200/dcfce7/15803d?text=Heineken', isHot: true, isPromo: true, oldPrice: 125000 },
+            { id: 'P03', name: 'Thịt bò Wagyu 500g', price: 450000, cost: 380000, weight: 0.52, loc: { x: 30, y: 80 }, zone: 'C', sold: 40, img: 'https://placehold.co/200x200/fee2e2/b91c1c?text=Thit+Bo', isHot: true, isPromo: false },
+            { id: 'P04', name: 'Táo nhập khẩu New Zealand 1kg', price: 89000, cost: 68000, weight: 1.02, loc: { x: 70, y: 70 }, zone: 'D', sold: 95, img: 'https://placehold.co/200x200/fef08a/a16207?text=Tao+NZ', isHot: false, isPromo: true, oldPrice: 110000 },
+            { id: 'P05', name: 'Bánh quy bơ Danisa', price: 150000, cost: 120000, weight: 0.6, loc: { x: 50, y: 50 }, zone: 'E', sold: 60, img: 'https://placehold.co/200x200/f3e8ff/7e22ce?text=Danisa', isHot: false, isPromo: true, oldPrice: 180000 },
+        ];
+
+        const DAILY_SALES = [
+            { day: 'Thứ Hai', revenue: 4500000, orders: 32 },
+            { day: 'Thứ Ba', revenue: 5200000, orders: 40 },
+            { day: 'Thứ Tư', revenue: 4800000, orders: 38 },
+            { day: 'Thứ Năm', revenue: 6100000, orders: 45 },
+            { day: 'Thứ Sáu', revenue: 7500000, orders: 58 },
+            { day: 'Thứ Bảy', revenue: 12500000, orders: 95 },
+            { day: 'Chủ Nhật', revenue: 14200000, orders: 110 },
+        ];
+
+        const ZONES = [
+            { name: 'Khu A - Sữa', x: 20, y: 20, radius: 20 },
+            { name: 'Khu B - Đồ Uống', x: 80, y: 30, radius: 20 },
+            { name: 'Khu C - Thịt/Cá', x: 30, y: 80, radius: 20 },
+            { name: 'Khu D - Hoa Quả', x: 70, y: 70, radius: 20 },
+            { name: 'Khu E - Bánh Kẹo', x: 50, y: 50, radius: 20 },
+        ];
+
+        // --- MANAGER DASHBOARD ---
+        const ManagerDashboard = ({
+            products, setProducts,
+            dailySales, setDailySales,
+            managerTab, setManagerTab,
+            formatMoney, showNotification,
+            newProdName, setNewProdName,
+            newProdPrice, setNewProdPrice,
+            newProdCost, setNewProdCost,
+            newProdWeight, setNewProdWeight,
+            newProdZone, setNewProdZone,
+            handleAddProduct, handleDeleteProduct
+        }) => {
+            const totalRevenue = products.reduce((sum, p) => sum + (p.price * (p.sold || 0)), 0);
+            const totalCost = products.reduce((sum, p) => sum + ((p.cost || (p.price * 0.75)) * (p.sold || 0)), 0);
+            const totalProfit = totalRevenue - totalCost;
+            const profitMargin = totalRevenue > 0 ? (totalProfit / totalRevenue) * 100 : 0;
+
+            const topProducts = [...products].sort((a, b) => (b.sold || 0) - (a.sold || 0));
+            const maxDailyRev = Math.max(...dailySales.map(d => d.revenue));
+
+            // State phục vụ cho tính năng Map & Tracking
+            const [showHeatmap, setShowHeatmap] = useState(false);
+            const [activeCarts, setActiveCarts] = useState([
+                { id: 'CART-01', x: 15, y: 25 },
+                { id: 'CART-02', x: 75, y: 35 },
+                { id: 'CART-03', x: 35, y: 75 },
+                { id: 'CART-04', x: 65, y: 65 },
+                { id: 'CART-05', x: 45, y: 45 },
+                { id: 'CART-06', x: 25, y: 85 },
+                { id: 'CART-07', x: 85, y: 20 },
+                { id: 'CART-08', x: 55, y: 55 }
+            ]);
+
+            // Cập nhật vị trí các xe đẩy tự động
+            useEffect(() => {
+                if (managerTab !== 'MAP') return;
+                
+                const interval = setInterval(() => {
+                    setActiveCarts(carts => carts.map(c => ({
+                        ...c,
+                        // Di chuyển ngẫu nhiên trong một phạm vi nhỏ
+                        x: Math.max(5, Math.min(95, c.x + (Math.random() - 0.5) * 8)),
+                        y: Math.max(5, Math.min(95, c.y + (Math.random() - 0.5) * 8)),
+                    })));
+                }, 2000);
+                
+                return () => clearInterval(interval);
+            }, [managerTab]);
+
+            if (managerTab === 'MAP') {
+                return (
+                    <div className="p-8 h-full flex flex-col bg-gray-50">
+                        <div className="flex justify-between items-center mb-6">
+                            <h3 className="text-2xl font-bold text-gray-800 flex items-center">
+                                <Icon name="map-marked-alt" className="text-blue-600 mr-3"/> Giám Sát Xe Đẩy Toàn Hệ Thống
+                            </h3>
+                            <div className="flex space-x-4">
+                                <button 
+                                    onClick={() => setShowHeatmap(!showHeatmap)}
+                                    className={`px-6 py-2 rounded-xl font-bold transition flex items-center shadow-sm ${showHeatmap ? 'bg-red-500 text-white' : 'bg-white border text-gray-700 hover:bg-gray-100'}`}
+                                >
+                                    <Icon name="fire" className="mr-2"/> {showHeatmap ? 'Tắt Bản Đồ Nhiệt' : 'Bật Bản Đồ Nhiệt (Heatmap)'}
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div className="flex-1 rounded-2xl border-4 overflow-hidden relative bg-white border-gray-200">
+                            <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+                                <defs>
+                                    <radialGradient id="heatGradient">
+                                        <stop offset="0%" stopColor="red" stopOpacity="0.8" />
+                                        <stop offset="50%" stopColor="orange" stopOpacity="0.4" />
+                                        <stop offset="100%" stopColor="yellow" stopOpacity="0" />
+                                    </radialGradient>
+                                </defs>
+                                
+                                {/* Background Zones */}
+                                {ZONES.map((z, idx) => (
+                                    <g key={`bg-${idx}`}>
+                                        <rect x={z.x - 12} y={z.y - 12} width="24" height="24" fill="#f8fafc" rx="4" stroke="#e2e8f0" strokeWidth="0.5"/>
+                                        <text x={z.x} y={z.y + 1} fontSize="3" textAnchor="middle" fill="#94a3b8" fontWeight="bold">{z.name}</text>
+                                    </g>
+                                ))}
+                                
+                                {/* Lớp Heatmap (Bản Đồ Nhiệt) */}
+                                {showHeatmap && ZONES.map((z, i) => {
+                                    // Đếm số lượng xe đẩy đang nằm trong bán kính của khu vực hiện tại
+                                    const cartsInZone = activeCarts.filter(c => Math.sqrt(Math.pow(c.x - z.x, 2) + Math.pow(c.y - z.y, 2)) < z.radius).length;
+                                    // Tăng cường độ mờ dựa trên số xe đẩy, cao nhất là opacity 1
+                                    const opacity = Math.min(1, cartsInZone * 0.35); 
+                                    return (
+                                        <circle key={`heat-${i}`} cx={z.x} cy={z.y} r={z.radius * 1.5} fill="url(#heatGradient)" opacity={opacity} style={{ transition: 'opacity 1s ease' }} />
+                                    );
+                                })}
+
+                                {/* Vị trí thực tế của xe đẩy */}
+                                {!showHeatmap && activeCarts.map(cart => (
+                                    <g key={cart.id} style={{ transition: 'all 2s linear' }}>
+                                        <circle cx={cart.x} cy={cart.y} r="1.2" fill="#2563eb" />
+                                        <circle cx={cart.x} cy={cart.y} r="2.5" fill="none" stroke="#3b82f6" strokeWidth="0.4" className="animate-ping" />
+                                        <text x={cart.x} y={cart.y - 2} fontSize="2" textAnchor="middle" fill="#1e3a8a" fontWeight="bold">{cart.id}</text>
+                                    </g>
+                                ))}
+                            </svg>
+                        </div>
+                        <div className="mt-4 flex space-x-6 text-sm font-semibold text-gray-500 justify-center">
+                            <span className="flex items-center"><span className="w-3 h-3 bg-blue-600 rounded-full inline-block mr-2 animate-pulse"></span> Xe đẩy đang hoạt động ({activeCarts.length})</span>
+                            <span className="flex items-center"><span className="w-3 h-3 bg-red-500 rounded-full inline-block mr-2 opacity-80"></span> Mật độ tập trung cao</span>
+                        </div>
+                    </div>
+                );
+            }
+
+            if (managerTab === 'PRODUCTS') {
+                return (
+                    <div className="p-8 h-full overflow-y-auto bg-gray-50 flex space-x-8">
+                        <div className="w-1/3 bg-white p-6 rounded-2xl shadow-sm border border-gray-100 h-fit">
+                            <h3 className="text-xl font-bold mb-4 text-gray-800 flex items-center">
+                                <Icon name="plus-circle" className="text-blue-600 mr-2"/> Thêm Sản Phẩm Mới
+                            </h3>
+                            <form onSubmit={handleAddProduct} className="space-y-4">
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">Tên sản phẩm</label>
+                                    <input 
+                                        type="text" placeholder="Ví dụ: Nước ngọt Coca 330ml" 
+                                        className="w-full p-3 border rounded-xl outline-none focus:border-blue-500"
+                                        value={newProdName} onChange={(e) => setNewProdName(e.target.value)}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">Giá bán (VNĐ)</label>
+                                    <input 
+                                        type="number" placeholder="Ví dụ: 15000" 
+                                        className="w-full p-3 border rounded-xl outline-none focus:border-blue-500"
+                                        value={newProdPrice} onChange={(e) => setNewProdPrice(e.target.value)}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">Giá gốc / Vốn (VNĐ)</label>
+                                    <input 
+                                        type="number" placeholder="Ví dụ: 10000" 
+                                        className="w-full p-3 border rounded-xl outline-none focus:border-blue-500"
+                                        value={newProdCost} onChange={(e) => setNewProdCost(e.target.value)}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">Trọng lượng (kg)</label>
+                                    <input 
+                                        type="number" step="0.01" placeholder="Ví dụ: 0.35" 
+                                        className="w-full p-3 border rounded-xl outline-none focus:border-blue-500"
+                                        value={newProdWeight} onChange={(e) => setNewProdWeight(e.target.value)}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">Khu vực trưng bày</label>
+                                    <select 
+                                        className="w-full p-3 border rounded-xl outline-none focus:border-blue-500 bg-white"
+                                        value={newProdZone} onChange={(e) => setNewProdZone(e.target.value)}
+                                    >
+                                        {ZONES.map(z => (
+                                            <option key={z.name} value={z.name[5]}>{z.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <button type="submit" className="w-full bg-blue-600 text-white font-bold py-3.5 rounded-xl hover:bg-blue-700 transition shadow-md">
+                                    Xác Nhận Thêm Sản Phẩm
+                                </button>
+                            </form>
+                        </div>
+
+                        <div className="w-2/3 bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col h-full overflow-hidden">
+                            <h3 className="text-xl font-bold mb-4 text-gray-800 flex items-center justify-between">
+                                <span><Icon name="boxes" className="text-blue-600 mr-2"/> Danh Sách Sản Phẩm Đang Bán ({products.length})</span>
+                            </h3>
+                            <div className="flex-1 overflow-y-auto pr-2 space-y-3">
+                                {products.map(p => (
+                                    <div key={p.id} className="flex justify-between items-center p-3 border rounded-xl hover:bg-gray-50 transition">
+                                        <div className="flex items-center space-x-4">
+                                            <img src={p.img} alt="" className="w-14 h-14 rounded-lg object-cover border" />
+                                            <div>
+                                                <h4 className="font-bold text-gray-800 text-lg">{p.name}</h4>
+                                                <p className="text-sm text-gray-500">Mã: {p.id} | Khu: Khu {p.zone} | Đã bán: {p.sold || 0}</p>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center space-x-4">
+                                            <div className="text-right">
+                                                <span className="font-bold text-blue-600 text-lg block">{formatMoney(p.price)}</span>
+                                                <span className="text-xs text-gray-400">Vốn: {formatMoney(p.cost || p.price * 0.75)}</span>
+                                            </div>
+                                            <button 
+                                                onClick={() => handleDeleteProduct(p.id)}
+                                                className="bg-red-100 text-red-600 hover:bg-red-600 hover:text-white px-4 py-2 rounded-xl font-bold text-sm transition flex items-center space-x-1"
+                                            >
+                                                <Icon name="trash" /> <span>Xóa</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="p-8 h-full overflow-y-auto bg-gray-50 space-y-8">
+                    <div className="grid grid-cols-4 gap-6">
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center space-x-4">
+                            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center text-2xl font-bold">
+                                <Icon name="dollar-sign" />
+                            </div>
+                            <div>
+                                <p className="text-sm text-gray-500 font-semibold">Tổng Doanh Số</p>
+                                <h4 className="text-2xl font-bold text-gray-800">{formatMoney(totalRevenue)}</h4>
+                            </div>
+                        </div>
+
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center space-x-4">
+                            <div className="w-14 h-14 rounded-2xl bg-green-50 text-green-600 flex items-center justify-center text-2xl font-bold">
+                                <Icon name="chart-line" />
+                            </div>
+                            <div>
+                                <p className="text-sm text-gray-500 font-semibold">Tổng Lợi Nhuận</p>
+                                <h4 className="text-2xl font-bold text-green-600">{formatMoney(totalProfit)}</h4>
+                            </div>
+                        </div>
+
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center space-x-4">
+                            <div className="w-14 h-14 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center text-2xl font-bold">
+                                <Icon name="percentage" />
+                            </div>
+                            <div>
+                                <p className="text-sm text-gray-500 font-semibold">Tỷ Lệ Lợi Nhuận</p>
+                                <h4 className="text-2xl font-bold text-purple-600">{profitMargin.toFixed(1)}%</h4>
+                            </div>
+                        </div>
+
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center space-x-4">
+                            <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center text-2xl font-bold">
+                                <Icon name="shopping-bag" />
+                            </div>
+                            <div>
+                                <p className="text-sm text-gray-500 font-semibold">Tổng SP Đã Bán</p>
+                                <h4 className="text-2xl font-bold text-gray-800">{products.reduce((s, p) => s + (p.sold || 0), 0)} sản phẩm</h4>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-8">
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col">
+                            <h3 className="text-xl font-bold text-gray-800 mb-6 flex items-center">
+                                <Icon name="calendar-alt" className="text-blue-600 mr-2"/> Doanh Số Hàng Ngày (Tuần Này)
+                            </h3>
+                            <div className="flex-1 flex items-end justify-between space-x-2 pt-6 h-60 border-b border-gray-100 pb-2">
+                                {dailySales.map((d, index) => {
+                                    const heightPercent = (d.revenue / maxDailyRev) * 100;
+                                    return (
+                                        <div key={index} className="flex-1 flex flex-col items-center h-full justify-end group relative">
+                                            <div className="absolute -top-12 bg-gray-900 text-white text-xs py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition whitespace-nowrap z-20">
+                                                {d.day}: {formatMoney(d.revenue)} ({d.orders} đơn)
+                                            </div>
+                                            <div 
+                                                className="w-full bg-blue-500 hover:bg-blue-600 rounded-t-lg transition-all duration-300"
+                                                style={{ height: `${heightPercent}%` }}
+                                            ></div>
+                                            <span className="text-xs text-gray-500 mt-2 font-medium">{d.day.replace('Thứ ', 'T')}</span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                            <div className="flex justify-between items-center mt-4 text-sm text-gray-500">
+                                <span>Tổng tuần: {formatMoney(dailySales.reduce((s, d) => s + d.revenue, 0))}</span>
+                                <span>Trung bình: {formatMoney(dailySales.reduce((s, d) => s + d.revenue, 0) / dailySales.length)}/ngày</span>
+                            </div>
+                        </div>
+
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col">
+                            <h3 className="text-xl font-bold text-gray-800 mb-4 flex items-center">
+                                <Icon name="trophy" className="text-amber-500 mr-2"/> Sản Phẩm & Danh Mục Hàng Đầu
+                            </h3>
+                            <div className="space-y-4 overflow-y-auto max-h-64 pr-2">
+                                {topProducts.slice(0, 4).map((p, idx) => {
+                                    const rev = p.price * (p.sold || 0);
+                                    return (
+                                        <div key={p.id} className="flex items-center justify-between p-3 rounded-xl bg-gray-50 border border-gray-100">
+                                            <div className="flex items-center space-x-3">
+                                                <span className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-sm ${idx === 0 ? 'bg-amber-100 text-amber-700' : idx === 1 ? 'bg-gray-200 text-gray-700' : idx === 2 ? 'bg-orange-100 text-orange-700' : 'bg-blue-50 text-blue-600'}`}>
+                                                    #{idx + 1}
+                                                </span>
+                                                <img src={p.img} alt="" className="w-10 h-10 rounded-lg object-cover border" />
+                                                <div>
+                                                    <h4 className="font-bold text-gray-800 text-sm">{p.name}</h4>
+                                                    <p className="text-xs text-gray-500">Đã bán: {p.sold || 0} sản phẩm | Khu {p.zone}</p>
+                                                </div>
+                                            </div>
+                                            <div className="text-right">
+                                                <span className="font-bold text-blue-600 text-sm block">{formatMoney(rev)}</span>
+                                                <span className="text-xs text-green-600 font-medium">Lãi: {formatMoney((p.price - (p.cost || p.price * 0.75)) * (p.sold || 0))}</span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                        <h3 className="text-xl font-bold text-gray-800 mb-4 flex items-center">
+                            <Icon name="table" className="text-indigo-600 mr-2"/> Bảng Hiệu Suất Chi Tiết Sản Phẩm
+                        </h3>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse">
+                                <thead>
+                                    <tr className="border-b text-gray-400 text-xs uppercase tracking-wider bg-gray-50">
+                                        <th className="p-3">Mã & Tên sản phẩm</th>
+                                        <th className="p-3">Khu vực</th>
+                                        <th className="p-3">Giá bán</th>
+                                        <th className="p-3">Đã bán</th>
+                                        <th className="p-3">Doanh thu</th>
+                                        <th className="p-3">Lợi nhuận gộp</th>
+                                        <th className="p-3">Biên lợi nhuận</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y text-sm text-gray-700">
+                                    {products.map(p => {
+                                        const rev = p.price * (p.sold || 0);
+                                        const cost = (p.cost || p.price * 0.75) * (p.sold || 0);
+                                        const profit = rev - cost;
+                                        const margin = rev > 0 ? (profit / rev) * 100 : 0;
+                                        return (
+                                            <tr key={p.id} className="hover:bg-gray-50 transition">
+                                                <td className="p-3 font-bold flex items-center space-x-3">
+                                                    <img src={p.img} alt="" className="w-8 h-8 rounded object-cover border" />
+                                                    <span>{p.name} <span className="text-xs text-gray-400 font-normal">({p.id})</span></span>
+                                                </td>
+                                                <td className="p-3">Khu {p.zone}</td>
+                                                <td className="p-3">{formatMoney(p.price)}</td>
+                                                <td className="p-3 font-semibold text-blue-600">{p.sold || 0}</td>
+                                                <td className="p-3 font-bold">{formatMoney(rev)}</td>
+                                                <td className="p-3 font-bold text-green-600">{formatMoney(profit)}</td>
+                                                <td className="p-3">
+                                                    <span className="px-2 py-1 bg-green-50 text-green-700 rounded-lg text-xs font-bold">
+                                                        {margin.toFixed(1)}%
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [isLoggedIn, setIsLoggedIn] = useState(false);
+            const [accountType, setAccountType] = useState('customer'); 
+            const [managerTab, setManagerTab] = useState('ANALYTICS'); 
+            const [currentView, setCurrentView] = useState('HOME'); 
+            const [userLocation, setUserLocation] = useState({ x: 10, y: 90 }); 
+            const [selectedProduct, setSelectedProduct] = useState(null);
+            
+            const [products, setProducts] = useState(() => {
+                const savedProducts = localStorage.getItem('smartmart_products');
+                return savedProducts ? JSON.parse(savedProducts) : INITIAL_PRODUCTS;
+            });
+            const [dailySales, setDailySales] = useState(DAILY_SALES);
+
+            const [newProdName, setNewProdName] = useState('');
+            const [newProdPrice, setNewProdPrice] = useState('');
+            const [newProdCost, setNewProdCost] = useState('');
+            const [newProdWeight, setNewProdWeight] = useState('');
+            const [newProdZone, setNewProdZone] = useState('A');
+
+            const [cartItems, setCartItems] = useState([]); 
+            const [activeCartsList, setActiveCartsList] = useState(['CART-01', 'CART-02']);
+            const [activeCartId, setActiveCartId] = useState('CART-01');
+            const [cartWeights, setCartWeights] = useState({
+                'CART-01': { expected: 0, actual: 0 },
+                'CART-02': { expected: 0, actual: 0 },
+                'CART-03': { expected: 0, actual: 0 }
+            });
+
+            const [isScanning, setIsScanning] = useState(false);
+            const [promoPopup, setPromoPopup] = useState(null);
+            const [notification, setNotification] = useState(null);
+
+            useEffect(() => {
+                localStorage.setItem('smartmart_products', JSON.stringify(products));
+            }, [products]);
+
+            useEffect(() => {
+                const handleStorageChange = (e) => {
+                    if (e.key === 'smartmart_products') {
+                        try {
+                            const updatedProducts = JSON.parse(e.newValue);
+                            if (updatedProducts) setProducts(updatedProducts);
+                        } catch (error) {
+                            console.error('Lỗi đồng bộ dữ liệu:', error);
+                        }
+                    }
+                };
+
+                window.addEventListener('storage', handleStorageChange);
+                return () => window.removeEventListener('storage', handleStorageChange);
+            }, []);
+
+            const formatMoney = (amount) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
+            
+            const showNotification = (msg, type = 'info') => {
+                setNotification({ msg, type });
+                setTimeout(() => setNotification(null), 3000);
+            };
+
+            const navigateTo = (view, product = null) => {
+                if (product) setSelectedProduct(product);
+                setCurrentView(view);
+            };
+
+            const simulateMovement = (targetX, targetY, onArrive) => {
+                let currentX = userLocation.x;
+                let currentY = userLocation.y;
+                const interval = setInterval(() => {
+                    const dx = targetX - currentX;
+                    const dy = targetY - currentY;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < 2) {
+                        clearInterval(interval);
+                        setUserLocation({ x: targetX, y: targetY });
+                        if (onArrive) onArrive();
+                    } else {
+                        currentX += dx * 0.1;
+                        currentY += dy * 0.1;
+                        setUserLocation({ x: currentX, y: currentY });
+                        
+                        if (!promoPopup) {
+                            const activePromo = products.find(p => p.isPromo && Math.sqrt(Math.pow(p.loc.x - currentX, 2) + Math.pow(p.loc.y - currentY, 2)) < 15);
+                            if (activePromo && Math.random() < 0.05) { setPromoPopup(activePromo); }
+                        }
+                    }
+                }, 100);
+            };
+
+            const simulateHardwareScan = (product) => {
+                setIsScanning(true);
+                setTimeout(() => {
+                    let newItems = [...cartItems];
+                    const existingIndex = newItems.findIndex(i => i.id === product.id && i.cartId === activeCartId);
+                    
+                    if (existingIndex >= 0) {
+                        newItems[existingIndex].quantity += 1;
+                    } else {
+                        newItems.push({ ...product, quantity: 1, cartId: activeCartId });
+                    }
+
+                    const currentW = cartWeights[activeCartId] || { expected: 0, actual: 0 };
+                    const newExpected = currentW.expected + product.weight;
+                    
+                    setCartWeights(prev => ({
+                        ...prev,
+                        [activeCartId]: { ...(prev[activeCartId] || { expected: 0, actual: 0 }), expected: newExpected }
+                    }));
+
+                    setTimeout(() => {
+                        setCartItems(newItems);
+                        setCartWeights(prev => ({
+                            ...prev,
+                            [activeCartId]: { expected: newExpected, actual: newExpected }
+                        }));
+                        setIsScanning(false);
+                        showNotification(`Đã thêm ${product.name} vào giỏ (Đặt vào xe ${activeCartId})`, 'success');
+                    }, 1000);
+                }, 1000);
+            };
+
+            const changeQuantity = (productId, cartId, delta, productWeight) => {
+                let newItems = [...cartItems];
+                const itemIndex = newItems.findIndex(i => i.id === productId && i.cartId === cartId);
+                
+                if (itemIndex >= 0) {
+                    const item = newItems[itemIndex];
+                    const newQuantity = item.quantity + delta;
+                    
+                    if (newQuantity <= 0) {
+                        newItems.splice(itemIndex, 1);
+                    } else {
+                        item.quantity = newQuantity;
+                    }
+                    
+                    setCartItems(newItems);
+
+                    const weightDelta = delta * productWeight;
+                    setCartWeights(prev => {
+                        const target = prev[cartId] || { expected: 0, actual: 0 };
+                        const updatedExpected = Math.max(0, target.expected + weightDelta);
+                        return {
+                            ...prev,
+                            [cartId]: { expected: updatedExpected, actual: updatedExpected }
+                        };
+                    });
+
+                    if (delta > 0) showNotification('Đã tăng số lượng', 'info');
+                    else if (newQuantity <= 0) showNotification('Đã xóa sản phẩm', 'error');
+                }
+            };
+
+            const handleAddProduct = (e) => {
+                e.preventDefault();
+                if (!newProdName || !newProdPrice || !newProdCost || !newProdWeight) {
+                    showNotification('Vui lòng điền đầy đủ thông tin sản phẩm', 'error');
+                    return;
+                }
+
+                const zoneObj = ZONES.find(z => z.name.includes(newProdZone)) || ZONES[0];
+                const newProduct = {
+                    id: 'P' + (products.length + 1).toString().padStart(2, '0'),
+                    name: newProdName,
+                    price: parseFloat(newProdPrice),
+                    cost: parseFloat(newProdCost),
+                    weight: parseFloat(newProdWeight),
+                    loc: { x: zoneObj.x, y: zoneObj.y },
+                    zone: newProdZone,
+                    sold: 0,
+                    img: `https://placehold.co/200x200/f3f4f6/1f2937?text=${encodeURIComponent(newProdName)}`,
+                    isHot: true,
+                    isPromo: false
+                };
+
+                setProducts([...products, newProduct]);
+                setNewProdName('');
+                setNewProdPrice('');
+                setNewProdCost('');
+                setNewProdWeight('');
+                showNotification('Thêm sản phẩm thành công vào hệ thống siêu thị!', 'success');
+            };
+
+            const handleDeleteProduct = (productId) => {
+                if (confirm('Bạn có chắc chắn muốn xóa sản phẩm này khỏi danh mục đang bán?')) {
+                    setProducts(products.filter(p => p.id !== productId));
+                    showNotification('Đã xóa sản phẩm khỏi hệ thống', 'error');
+                }
+            };
+
+            const handleCheckoutSuccess = () => {
+                let orderTotal = 0;
+                const updatedProducts = products.map(product => {
+                    const totalQuantityInCart = cartItems
+                        .filter(item => item.id === product.id)
+                        .reduce((sum, item) => sum + item.quantity, 0);
+
+                    if (totalQuantityInCart > 0) {
+                        orderTotal += product.price * totalQuantityInCart;
+                        return { ...product, sold: (product.sold || 0) + totalQuantityInCart };
+                    }
+                    return product;
+                });
+                setProducts(updatedProducts);
+
+                const updatedDailySales = [...dailySales];
+                const todayIndex = updatedDailySales.length - 1;
+                const totalWithVAT = orderTotal * 1.08; 
+                updatedDailySales[todayIndex].revenue += totalWithVAT;
+                updatedDailySales[todayIndex].orders += 1;
+                setDailySales(updatedDailySales);
+
+                setCartItems([]);
+                setCartWeights({
+                    'CART-01': { expected: 0, actual: 0 },
+                    'CART-02': { expected: 0, actual: 0 },
+                    'CART-03': { expected: 0, actual: 0 }
+                });
+                navigateTo('HOME');
+                showNotification('Thanh toán thành công! Hệ thống đã ghi nhận doanh thu.', 'success');
+            };
+
+            const LoginView = () => {
+                const [inputVal, setInputVal] = useState("0987654321");
+                const [selectedCarts, setSelectedCarts] = useState(['CART-01', 'CART-02']);
+
+                const toggleCartSelection = (cartId) => {
+                    if (selectedCarts.includes(cartId)) {
+                        if (selectedCarts.length === 1) {
+                            showNotification('Phải chọn ít nhất 1 xe đẩy!', 'error');
+                            return;
+                        }
+                        setSelectedCarts(selectedCarts.filter(id => id !== cartId));
+                    } else {
+                        setSelectedCarts([...selectedCarts, cartId]);
+                    }
+                };
+
+                const handleLogin = () => {
+                    const val = inputVal.trim().toLowerCase();
+                    if (val === 'manager' || val === 'admin') {
+                        setAccountType('manager');
+                        setIsLoggedIn(true);
+                        showNotification('Đăng nhập thành công tài khoản Quản lý', 'success');
+                    } else if (val !== '') {
+                        setAccountType('customer');
+                        setActiveCartsList(selectedCarts);
+                        setActiveCartId(selectedCarts[0]);
+                        setIsLoggedIn(true);
+                        showNotification('Đăng nhập khách hàng thành công', 'success');
+                    } else {
+                        showNotification('Vui lòng nhập thông tin đăng nhập', 'error');
+                    }
+                };
+
+                return (
+                    <div className="flex flex-col items-center justify-center w-full h-full bg-blue-50">
+                        <div className="bg-white p-10 rounded-2xl shadow-xl w-[540px] text-center">
+                            <Icon name="shopping-cart" className="text-7xl text-blue-600 mb-6 block" />
+                            <h1 className="text-3xl font-bold text-gray-800 mb-2">Smart Cart Assistant</h1>
+                            <p className="text-gray-500 mb-6">Đăng nhập hệ thống<br/><span className="text-xs text-gray-400 mt-1 block">(Nhập SĐT khách hàng hoặc nhập <strong className="text-gray-600">'manager'</strong> để vào tài khoản Quản lý)</span></p>
+                            
+                            <input 
+                                type="text" 
+                                placeholder="Số điện thoại hoặc 'manager'" 
+                                className="w-full p-4 border rounded-xl mb-4 text-lg outline-none focus:border-blue-500 text-center font-bold" 
+                                value={inputVal}
+                                onChange={(e) => setInputVal(e.target.value)}
+                            />
+
+                            {inputVal.trim().toLowerCase() !== 'manager' && inputVal.trim().toLowerCase() !== 'admin' && (
+                                <div className="mb-6 bg-gray-50 p-4 rounded-xl border text-left">
+                                    <label className="block text-sm font-bold text-gray-700 mb-2">Tự chọn các xe đẩy muốn kết nối:</label>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {['CART-01', 'CART-02', 'CART-03'].map(cId => {
+                                            const isSelected = selectedCarts.includes(cId);
+                                            return (
+                                                <div 
+                                                    key={cId}
+                                                    onClick={() => toggleCartSelection(cId)}
+                                                    className={`border p-3 rounded-xl cursor-pointer flex flex-col items-center justify-center transition select-none ${isSelected ? 'border-blue-600 bg-blue-50 text-blue-700 font-bold shadow-sm' : 'border-gray-200 text-gray-500 bg-white'}`}
+                                                >
+                                                    <span className="text-xs">{cId}</span>
+                                                    <span className="text-sm mt-1">{isSelected ? '✓ Đã kết nối' : '+ Kết nối'}</span>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            <button onClick={handleLogin} className="w-full bg-blue-600 text-white font-bold py-4 rounded-xl text-lg hover:bg-blue-700 transition">
+                                Đăng Nhập Hệ Thống
+                            </button>
+                        </div>
+                    </div>
+                );
+            };
+
+            const TopNav = () => {
+                const currentWeight = cartWeights[activeCartId] || { expected: 0, actual: 0 };
+                const totalItems = cartItems.reduce((sum, i) => sum + i.quantity, 0);
+
+                return (
+                    <div className="h-20 bg-white shadow-sm flex items-center justify-between px-6 shrink-0 transition-colors">
+                        <div className="flex items-center space-x-4">
+                            {currentView !== 'HOME' && accountType === 'customer' && (
+                                <button onClick={() => navigateTo('HOME')} className="p-2 rounded-full hover:bg-gray-100 text-gray-700">
+                                    <Icon name="arrow-left" className="text-2xl" />
+                                </button>
+                            )}
+                            <h2 className="text-2xl font-bold text-blue-600">SmartMart</h2>
+                            
+                            {accountType === 'customer' && (
+                                <div className="flex items-center space-x-2 bg-blue-50 px-3 py-1.5 rounded-full border border-blue-200">
+                                    <span className="text-xs font-bold text-blue-700"><i className="fas fa-shopping-cart mr-1"></i> Xe đang thao tác:</span>
+                                    <select 
+                                        className="bg-white text-blue-800 text-xs font-bold px-2 py-1 rounded border border-blue-300 outline-none cursor-pointer"
+                                        value={activeCartId}
+                                        onChange={(e) => setActiveCartId(e.target.value)}
+                                    >
+                                        {activeCartsList.map(cId => (
+                                            <option key={cId} value={cId}>{cId}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+
+                            {accountType === 'manager' && (
+                                <div className="flex space-x-2 bg-gray-100 p-1 rounded-xl border">
+                                    <button 
+                                        onClick={() => setManagerTab('ANALYTICS')} 
+                                        className={`px-4 py-1.5 rounded-lg font-bold text-sm transition ${managerTab === 'ANALYTICS' ? 'bg-blue-600 text-white shadow' : 'text-gray-600 hover:bg-gray-200'}`}
+                                    >
+                                        <i className="fas fa-chart-line mr-1"></i> Báo Cáo Doanh Số
+                                    </button>
+                                    <button 
+                                        onClick={() => setManagerTab('MAP')} 
+                                        className={`px-4 py-1.5 rounded-lg font-bold text-sm transition ${managerTab === 'MAP' ? 'bg-blue-600 text-white shadow' : 'text-gray-600 hover:bg-gray-200'}`}
+                                    >
+                                        <i className="fas fa-map-marked-alt mr-1"></i> Bản Đồ & Vị Trí
+                                    </button>
+                                    <button 
+                                        onClick={() => setManagerTab('PRODUCTS')} 
+                                        className={`px-4 py-1.5 rounded-lg font-bold text-sm transition ${managerTab === 'PRODUCTS' ? 'bg-blue-600 text-white shadow' : 'text-gray-600 hover:bg-gray-200'}`}
+                                    >
+                                        <i className="fas fa-boxes mr-1"></i> Quản Lý Sản Phẩm
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                        
+                        <div className="flex space-x-6 items-center">
+                            {accountType === 'customer' && (
+                                <>
+                                    <div className="text-xs p-2 rounded bg-gray-100 text-gray-500 flex flex-col">
+                                        <span>Cảm biến {activeCartId}: {currentWeight.actual.toFixed(2)}kg</span>
+                                        <span>Kỳ vọng: {currentWeight.expected.toFixed(2)}kg</span>
+                                    </div>
+                                    <button onClick={() => navigateTo('CART')} className="flex flex-col items-center relative text-gray-600 hover:text-blue-600">
+                                        <Icon name="shopping-cart" className="text-2xl" />
+                                        {totalItems > 0 && (
+                                            <span className="absolute -top-3 -right-3 bg-red-500 text-white text-xs w-6 h-6 rounded-full flex items-center justify-center font-bold">
+                                                {totalItems}
+                                            </span>
+                                        )}
+                                        <span className="text-xs mt-1">Giỏ chung</span>
+                                    </button>
+                                </>
+                            )}
+                            <button onClick={() => { setIsLoggedIn(false); setAccountType(null); }} className="w-10 h-10 rounded-full bg-red-50 text-red-500 hover:bg-red-500 hover:text-white flex items-center justify-center transition" title="Đăng xuất">
+                                <Icon name="sign-out-alt"/>
+                            </button>
+                        </div>
+                    </div>
+                );
+            };
+
+            const HomeView = () => (
+                <div className="p-6 h-full overflow-y-auto bg-gray-50">
+                    <div className="flex space-x-4 mb-8">
+                        <div className="flex-1 relative">
+                            <input 
+                                type="text" placeholder="Tìm kiếm sản phẩm bạn cần..." 
+                                className="w-full p-4 pl-14 rounded-2xl border-none shadow-sm text-lg outline-none bg-white"
+                                onClick={() => navigateTo('SEARCH')}
+                            />
+                            <Icon name="search" className="absolute left-5 top-5 text-gray-400 text-xl" />
+                        </div>
+                        <button onClick={() => navigateTo('PROMO')} className="bg-red-50 text-red-600 px-6 py-4 rounded-2xl font-bold flex items-center space-x-2 shadow-sm border border-red-100 hover:bg-red-100 transition">
+                            <Icon name="tag" className="text-xl"/> <span>Khuyến Mãi</span>
+                        </button>
+                    </div>
+
+                    <h3 className="text-2xl font-bold mb-6 flex items-center text-gray-800"><Icon name="box" className="mr-3 text-xl"/> Danh Mục Sản Phẩm Đang Bán</h3>
+                    <div className="grid grid-cols-4 gap-6">
+                        {products.map(product => (
+                            <div key={product.id} className="rounded-2xl p-4 shadow-sm hover:shadow-md transition cursor-pointer bg-white border border-gray-100" onClick={() => navigateTo('DETAIL', product)}>
+                                <img src={product.img} alt={product.name} className="w-full h-40 object-cover rounded-xl mb-4" />
+                                <h4 className="font-semibold text-lg line-clamp-2 h-14">{product.name}</h4>
+                                <div className="flex justify-between items-end mt-2">
+                                    <div>
+                                        <p className="text-blue-600 font-bold text-xl">{formatMoney(product.price)}</p>
+                                        {product.isPromo && <p className="text-gray-400 line-through text-sm">{formatMoney(product.oldPrice)}</p>}
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+
+            const SearchView = () => {
+                const [term, setTerm] = useState('');
+                const results = products.filter(p => p.name.toLowerCase().includes(term.toLowerCase()));
+
+                return (
+                    <div className="p-6 h-full bg-gray-50">
+                        <div className="relative mb-6">
+                            <input 
+                                autoFocus type="text" placeholder="Nhập tên sản phẩm..." 
+                                className="w-full p-4 pl-14 rounded-2xl shadow-sm text-lg outline-none bg-white border border-gray-200"
+                                value={term} onChange={(e) => setTerm(e.target.value)}
+                            />
+                            <Icon name="search" className="absolute left-5 top-5 text-gray-400 text-xl" />
+                        </div>
+                        <div className="grid grid-cols-4 gap-6">
+                            {results.map(product => (
+                                <div key={product.id} className="rounded-2xl p-4 shadow-sm cursor-pointer bg-white border border-gray-100" onClick={() => navigateTo('DETAIL', product)}>
+                                    <img src={product.img} alt={product.name} className="w-full h-40 object-cover rounded-xl mb-4" />
+                                    <h4 className="font-semibold">{product.name}</h4>
+                                    <p className="text-blue-600 font-bold">{formatMoney(product.price)}</p>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )
+            };
+
+            const DetailView = () => {
+                if(!selectedProduct) return null;
+                return (
+                    <div className="p-8 h-full flex space-x-10 bg-white">
+                        <div className="w-1/3">
+                            <img src={selectedProduct.img} alt={selectedProduct.name} className="w-full h-80 object-cover rounded-2xl shadow-md" />
+                        </div>
+                        <div className="w-2/3 flex flex-col">
+                            <h2 className="text-4xl font-bold mb-4">{selectedProduct.name}</h2>
+                            <div className="flex items-center space-x-4 mb-6">
+                                <span className="text-3xl font-bold text-blue-600">{formatMoney(selectedProduct.price)}</span>
+                                {selectedProduct.isPromo && <span className="text-xl text-gray-400 line-through">{formatMoney(selectedProduct.oldPrice)}</span>}
+                            </div>
+                            <div className="p-4 rounded-xl mb-6 bg-gray-50">
+                                <p className="text-lg mb-2 text-gray-600"><span className="font-semibold">Vị trí:</span> Khu {selectedProduct.zone}</p>
+                                <p className="text-lg text-gray-600"><span className="font-semibold">Trọng lượng (1 SP):</span> {selectedProduct.weight} kg</p>
+                            </div>
+                            <div className="mt-auto flex space-x-4">
+                                <button onClick={() => navigateTo('MAP', selectedProduct)} className="flex-1 bg-green-100 text-green-700 py-5 rounded-2xl font-bold text-xl flex items-center justify-center space-x-2 hover:bg-green-200 transition">
+                                    <Icon name="map-marker-alt" className="text-2xl" /> <span>Dẫn Đường Tới Sản Phẩm</span>
+                                </button>
+                                <button onClick={() => simulateHardwareScan(selectedProduct)} disabled={isScanning} className={`flex-1 text-white py-5 rounded-2xl font-bold text-xl flex items-center justify-center space-x-2 shadow-lg transition ${isScanning ? 'bg-gray-500' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                                    <Icon name="barcode" className="text-2xl" /> <span>{isScanning ? 'Đang cân và quét...' : `Bỏ vào xe ${activeCartId}`}</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            };
+
+            const MapView = () => {
+                if(!selectedProduct) return null;
+                return (
+                    <div className="h-full p-6 flex flex-col relative bg-gray-100">
+                        <div className="rounded-2xl shadow-sm p-4 mb-4 flex justify-between items-center z-10 bg-white">
+                            <div>
+                                <h3 className="font-bold text-xl">Đang dẫn đường tới: {selectedProduct.name}</h3>
+                                <p className="text-gray-500">Khu vực: Khu {selectedProduct.zone}</p>
+                            </div>
+                            <button onClick={() => simulateMovement(selectedProduct.loc.x, selectedProduct.loc.y, () => showNotification("Bạn đã đến khu vực sản phẩm!", "success"))} className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-xl font-bold animate-pulse transition">
+                                [Giả Lập] Bắt đầu di chuyển xe
+                            </button>
+                        </div>
+                        <div className="flex-1 rounded-2xl border-4 overflow-hidden relative bg-white border-gray-200">
+                            <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+                                <rect x="15" y="15" width="20" height="30" fill="#f1f5f9" rx="2" />
+                                <rect x="65" y="15" width="20" height="30" fill="#f1f5f9" rx="2" />
+                                <rect x="15" y="65" width="20" height="30" fill="#f1f5f9" rx="2" />
+                                <rect x="65" y="65" width="20" height="30" fill="#f1f5f9" rx="2" />
+                                <rect x="45" y="45" width="10" height="10" fill="#e2e8f0" rx="1" /> 
+                                <circle cx={selectedProduct.loc.x} cy={selectedProduct.loc.y} r="3" fill="#ef4444" className="animate-ping opacity-75" />
+                                <circle cx={selectedProduct.loc.x} cy={selectedProduct.loc.y} r="2" fill="#dc2626" />
+                                <line x1={userLocation.x} y1={userLocation.y} x2={selectedProduct.loc.x} y2={selectedProduct.loc.y} stroke="#3b82f6" strokeWidth="0.5" strokeDasharray="2,2" />
+                                <circle cx={userLocation.x} cy={userLocation.y} r="2.5" fill="#2563eb" />
+                                <circle cx={userLocation.x} cy={userLocation.y} r="1" fill="#fff" />
+                            </svg>
+                        </div>
+                    </div>
+                );
+            };
+
+            const PromoListView = () => (
+                <div className="p-6 h-full overflow-y-auto bg-gray-50">
+                    <h3 className="text-3xl font-bold mb-6 text-red-600 flex items-center"><Icon name="tag" className="mr-3"/> Chương Trình Khuyến Mãi</h3>
+                    <div className="grid grid-cols-3 gap-6">
+                        {products.filter(p => p.isPromo).map(product => (
+                            <div key={product.id} className="rounded-2xl p-4 shadow-sm border-2 cursor-pointer hover:shadow-md transition bg-white border-red-100" onClick={() => navigateTo('DETAIL', product)}>
+                                <div className="bg-red-500 text-white text-xs font-bold px-2 py-1 rounded absolute mt-2 ml-2">HOT DEAL</div>
+                                <img src={product.img} alt={product.name} className="w-full h-48 object-cover rounded-xl mb-4 opacity-90 hover:opacity-100" />
+                                <h4 className="font-semibold text-lg">{product.name}</h4>
+                                <div className="flex space-x-2 items-center mt-2">
+                                    <p className="text-red-500 font-bold text-2xl">{formatMoney(product.price)}</p>
+                                    <p className="text-gray-500 line-through text-sm">{formatMoney(product.oldPrice)}</p>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+
+            const CartView = () => {
+                const total = cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+
+                return (
+                    <div className="flex h-full p-6 space-x-6 bg-gray-50">
+                        <div className="w-2/3 rounded-2xl shadow-sm p-6 flex flex-col h-full bg-white">
+                            <h3 className="text-2xl font-bold mb-4 border-b pb-4">Giỏ hàng dùng chung ({cartItems.length} loại mặt hàng)</h3>
+                            <div className="flex-1 overflow-y-auto pr-2">
+                                {cartItems.length === 0 ? (
+                                    <div className="flex flex-col items-center justify-center h-full text-gray-500">
+                                        <Icon name="shopping-cart" className="text-7xl mb-4 opacity-50 block" />
+                                        <p className="text-xl">Giỏ hàng trống</p>
+                                    </div>
+                                ) : (
+                                    cartItems.map((item) => (
+                                        <div key={`${item.id}-${item.cartId}`} className="flex justify-between items-center p-4 border-b group border-gray-100">
+                                            <div className="flex items-center space-x-4">
+                                                <img src={item.img} className="w-16 h-16 rounded-lg object-cover border" alt="" />
+                                                <div className="w-52">
+                                                    <h4 className="font-semibold text-lg leading-tight mb-1">{item.name}</h4>
+                                                    <span className="px-2 py-1 text-xs font-bold rounded bg-blue-100 text-blue-700">🛒 {item.cartId}</span>
+                                                </div>
+                                            </div>
+                                            
+                                            <div className="flex items-center space-x-3 bg-gray-100 rounded-full px-2 py-1 text-gray-800">
+                                                <button onClick={() => changeQuantity(item.id, item.cartId, -1, item.weight)} className="w-8 h-8 rounded-full hover:bg-gray-300 flex items-center justify-center font-bold text-lg">-</button>
+                                                <span className="font-bold w-6 text-center">{item.quantity}</span>
+                                                <button onClick={() => changeQuantity(item.id, item.cartId, 1, item.weight)} className="w-8 h-8 rounded-full hover:bg-gray-300 flex items-center justify-center font-bold text-lg">+</button>
+                                            </div>
+
+                                            <div className="flex items-center space-x-4 w-40 justify-end">
+                                                <div className="text-right">
+                                                    <span className="font-bold text-xl block text-blue-600">{formatMoney(item.price * item.quantity)}</span>
+                                                </div>
+                                                <button onClick={() => changeQuantity(item.id, item.cartId, -item.quantity, item.weight)} className="w-10 h-10 rounded-full bg-red-100 text-red-500 hover:bg-red-500 hover:text-white flex items-center justify-center transition shrink-0" title="Xóa toàn bộ">
+                                                    <Icon name="trash" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                        
+                        <div className="w-1/3 rounded-2xl shadow-sm p-6 flex flex-col bg-white">
+                            <h3 className="text-2xl font-bold mb-6">Tóm tắt đơn hàng</h3>
+                            <div className="flex justify-between mb-4 text-lg text-gray-600">
+                                <span>Tổng phụ:</span>
+                                <span>{formatMoney(total)}</span>
+                            </div>
+                            <div className="flex justify-between mb-4 text-lg text-gray-600">
+                                <span>Thuế VAT:</span>
+                                <span>{formatMoney(total * 0.08)}</span>
+                            </div>
+                            <div className="flex justify-between mb-8 text-2xl font-bold border-t pt-4">
+                                <span>Tổng cộng:</span>
+                                <span className="text-red-500">{formatMoney(total * 1.08)}</span>
+                            </div>
+                            
+                            <button 
+                                onClick={() => cartItems.length > 0 && navigateTo('CHECKOUT')}
+                                className={`mt-auto py-5 rounded-2xl font-bold text-xl text-white transition-all ${cartItems.length > 0 ? 'bg-blue-600 hover:bg-blue-700 shadow-lg' : 'bg-gray-500 cursor-not-allowed'}`}
+                            >
+                                Tiến Hành Thanh Toán
+                            </button>
+                        </div>
+                    </div>
+                );
+            };
+
+            const CheckoutView = () => {
+                const [step, setStep] = useState(1);
+                const total = cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0) * 1.08;
+
+                if (step === 1) return (
+                    <div className="h-full flex items-center justify-center p-6 bg-gray-50">
+                        <div className="p-10 rounded-3xl shadow-xl w-[600px] text-center bg-white">
+                            <h2 className="text-3xl font-bold mb-8">Chọn Phương Thức Thanh Toán</h2>
+                            <div className="text-4xl font-bold mb-10 text-blue-600">{formatMoney(total)}</div>
+                            <div className="grid grid-cols-2 gap-6">
+                                <button onClick={() => setStep(2)} className="border-2 p-8 rounded-2xl transition flex flex-col items-center border-gray-200 hover:border-blue-500 hover:bg-blue-50">
+                                    <Icon name="qrcode" className="text-5xl mb-4 block text-blue-600" />
+                                    <span className="text-xl font-bold">Mã QR (Ví/Bank)</span>
+                                </button>
+                                <button onClick={() => setStep(2)} className="border-2 p-8 rounded-2xl transition flex flex-col items-center border-gray-200 hover:border-green-500 hover:bg-green-50">
+                                    <Icon name="mobile-alt" className="text-5xl mb-4 text-green-500 block" />
+                                    <span className="text-xl font-bold">Chạm NFC</span>
+                                </button>
+                            </div>
+                            <button onClick={() => navigateTo('CART')} className="mt-8 underline text-gray-500 hover:text-gray-800">Quay lại giỏ hàng</button>
+                        </div>
+                    </div>
+                );
+
+                if (step === 2) return (
+                    <div className="h-full flex items-center justify-center p-6 bg-gray-50">
+                        <div className="p-10 rounded-3xl shadow-xl w-[500px] text-center bg-white">
+                            <h2 className="text-2xl font-bold mb-4">Mở App Ngân Hàng Để Quét</h2>
+                            <div className="bg-white p-4 rounded-xl inline-block mb-6">
+                                <img src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=PAY-${total}`} alt="QR Code" />
+                            </div>
+                            <p className="text-2xl font-bold text-red-500 mb-8">{formatMoney(total)}</p>
+                            <div className="flex space-x-4 border-t pt-6 mt-4">
+                                <button onClick={() => setStep(3)} className="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 rounded-xl font-bold transition">Giả Lập KH Đã Trả</button>
+                                <button onClick={() => setStep(4)} className="flex-1 bg-red-600 hover:bg-red-700 text-white py-3 rounded-xl font-bold transition">Giả Lập Lỗi Mạng</button>
+                            </div>
+                            <button onClick={() => setStep(1)} className="mt-4 w-full border py-3 rounded-xl transition hover:bg-gray-50">Hủy thanh toán</button>
+                        </div>
+                    </div>
+                );
+
+                if (step === 3) return (
+                    <div className="h-full flex items-center justify-center bg-green-50">
+                        <div className="text-center">
+                            <Icon name="check-circle" className="text-9xl text-green-500 mx-auto mb-6 block" />
+                            <h1 className="text-5xl font-bold text-gray-800 mb-4">Thanh Toán Thành Công</h1>
+                            <p className="text-xl text-gray-600 mb-8">Cảm ơn quý khách. Xin vui lòng mang các xe ra cửa vạch xanh.</p>
+                            <button onClick={handleCheckoutSuccess} className="bg-green-600 hover:bg-green-700 text-white px-10 py-4 rounded-full text-xl font-bold transition shadow-lg">Hoàn Tất Mua Sắm</button>
+                        </div>
+                    </div>
+                );
+
+                if (step === 4) return (
+                    <div className="h-full flex items-center justify-center bg-red-50">
+                        <div className="text-center">
+                            <Icon name="times-circle" className="text-9xl text-red-500 mx-auto mb-6 block" />
+                            <h1 className="text-4xl font-bold text-gray-800 mb-4">Giao Dịch Thất Bại</h1>
+                            <p className="text-xl text-gray-600 mb-8">Số dư không đủ hoặc lỗi hệ thống mạng.</p>
+                            <div className="flex justify-center space-x-4">
+                                <button onClick={() => setStep(1)} className="bg-blue-600 hover:bg-blue-700 text-white px-8 py-4 rounded-xl text-xl font-bold transition">Thử Lại</button>
+                                <button onClick={() => setStep(1)} className="bg-white hover:bg-gray-50 border px-8 py-4 rounded-xl text-xl font-bold transition">Hủy</button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            };
+
+            const LocationPromoPopup = () => {
+                if (!promoPopup) return null;
+                return (
+                    <div className="absolute inset-0 bg-black/60 z-50 flex items-center justify-center backdrop-blur-sm">
+                        <div className="rounded-3xl overflow-hidden w-[600px] shadow-2xl transform transition-all scale-100 bg-white">
+                            <div className="bg-red-600 p-4 text-center text-white font-bold text-xl">🔥 Khuyến Mãi Ngay Tại Khu Vực Này!</div>
+                            <div className="p-8 text-center">
+                                <img src={promoPopup.img} alt={promoPopup.name} className="w-40 h-40 object-cover mx-auto rounded-xl mb-4" />
+                                <h3 className="text-2xl font-bold mb-2">{promoPopup.name}</h3>
+                                <p className="mb-6 text-gray-600">Bạn đang ở rất gần sản phẩm này. Đang giảm giá sốc!</p>
+                                <div className="flex justify-center items-center space-x-4 mb-8">
+                                    <span className="text-4xl font-bold text-red-500">{formatMoney(promoPopup.price)}</span>
+                                    <span className="text-2xl text-gray-500 line-through">{formatMoney(promoPopup.oldPrice)}</span>
+                                </div>
+                                <div className="flex space-x-4">
+                                    <button onClick={() => setPromoPopup(null)} className="flex-1 py-4 rounded-xl font-bold text-lg transition bg-gray-100 text-gray-700 hover:bg-gray-200">Không Quan Tâm</button>
+                                    <button onClick={() => { setPromoPopup(null); navigateTo('MAP', promoPopup); }} className="flex-1 text-white py-4 rounded-xl font-bold text-lg shadow-lg transition bg-blue-600 hover:bg-blue-700">Xem Và Dẫn Đường</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            };
+
+            const Toast = () => {
+                if (!notification) return null;
+                return (
+                    <div className="absolute top-24 left-1/2 transform -translate-x-1/2 z-50 animate-bounce">
+                        <div className={`px-6 py-3 rounded-full shadow-lg font-bold text-white flex items-center space-x-2 ${notification.type === 'error' ? 'bg-red-500' : 'bg-green-500'}`}>
+                            <Icon name={notification.type === 'error' ? 'times-circle' : 'check-circle'} className="text-lg"/>
+                            <span>{notification.msg}</span>
+                        </div>
+                    </div>
+                );
+            }
+
+            if (!isLoggedIn) return <LoginView />;
+
+            return (
+                <div className="w-full max-w-[1280px] h-[800px] max-h-screen rounded-3xl overflow-hidden shadow-2xl flex flex-col relative bg-white">
+                    <TopNav />
+                    <div className="flex-1 relative overflow-hidden">
+                        {accountType === 'manager' ? (
+                            <ManagerDashboard 
+                                products={products}
+                                setProducts={setProducts}
+                                dailySales={dailySales}
+                                setDailySales={setDailySales}
+                                managerTab={managerTab}
+                                setManagerTab={setManagerTab}
+                                formatMoney={formatMoney}
+                                showNotification={showNotification}
+                                newProdName={newProdName}
+                                setNewProdName={setNewProdName}
+                                newProdPrice={newProdPrice}
+                                setNewProdPrice={setNewProdPrice}
+                                newProdCost={newProdCost}
+                                setNewProdCost={setNewProdCost}
+                                newProdWeight={newProdWeight}
+                                setNewProdWeight={setNewProdWeight}
+                                newProdZone={newProdZone}
+                                setNewProdZone={setNewProdZone}
+                                handleAddProduct={handleAddProduct}
+                                handleDeleteProduct={handleDeleteProduct}
+                            />
+                        ) : (
+                            <>
+                                {currentView === 'HOME' && <HomeView />}
+                                {currentView === 'SEARCH' && <SearchView />}
+                                {currentView === 'DETAIL' && <DetailView />}
+                                {currentView === 'MAP' && <MapView />}
+                                {currentView === 'CART' && <CartView />}
+                                {currentView === 'PROMO' && <PromoListView />}
+                                {currentView === 'CHECKOUT' && <CheckoutView />}
+                            </>
+                        )}
+                    </div>
+                    {accountType === 'customer' && <LocationPromoPopup />}
+                    <Toast />
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
